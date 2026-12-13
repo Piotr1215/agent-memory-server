@@ -15,11 +15,14 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: V0
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
         cache: 'pip'
@@ -39,15 +42,18 @@ jobs:
     needs: lint
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: V0
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     - name: Set Redis image name
       run: |
-          echo "REDIS_IMAGE=redis:8.6" >> $GITHUB_ENV
+          echo "REDIS_IMAGE=redis:8.6" >> "$GITHUB_ENV"
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
         cache: 'pip'
@@ -63,29 +69,36 @@ jobs:
         uv pip install -e ./agent-memory-client
 
     - name: Run service tests
+      if: env.OPENAI_API_KEY != ''
       run: |
         make test-api
       env:
         OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        GENERATION_MODEL: gpt-5.4-mini
+        FAST_MODEL: gpt-5.4-mini
+        SLOW_MODEL: gpt-5.4-mini
 
   test:
     needs: lint
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: V0
     strategy:
       fail-fast: false
       matrix:
         python-version: [3.12]
-        redis-version: ['redis/redis-stack:6.2.6-v9', 'redis:8.6', 'redis:latest']
+        redis-version: ['redis:8.6', 'redis:8']
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
 
     - name: Set Redis image name
       run: |
-          echo "REDIS_IMAGE=${{ matrix.redis-version }}" >> $GITHUB_ENV
+          echo "REDIS_IMAGE=${{ matrix.redis-version }}" >> "$GITHUB_ENV"
 
     - name: Set up Python
-      uses: actions/setup-python@v4
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
         cache: 'pip'

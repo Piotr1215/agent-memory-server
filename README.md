@@ -1,195 +1,162 @@
+# Agent Memory Server
 
-<div align=center>
+> **For new agent memory projects on Redis, use [Redis Agent Memory](https://redis.io/agent-memory/) in [Redis Iris](https://redis.io/iris/).** It is the supported, maintained product. It runs as a managed service on Redis Cloud or self-managed on your own Kubernetes cluster.  
+>  
+> This repository holds the original open source Agent Memory Server (in [`V0/`](./V0/)), the research that shaped Redis Agent Memory. Agent Memory Server is deprecated and is not the supported production path.
 
-# Redis Agent Memory Server
+## Start with Redis Agent Memory
 
-A memory layer for AI agents.
+Redis Agent Memory is a memory service for AI agents. It keeps the active conversation in session memory and extracts durable facts, preferences and events into long-term memory in the background, so a later session can recall them without replaying the whole history into the prompt. It works with any agent framework or LLM provider.
 
-  **[Documentation](https://redis.github.io/agent-memory-server/)** • **[GitHub](https://github.com/redis/agent-memory-server)** • **[Docker](https://hub.docker.com/r/redislabs/agent-memory-server)**
+1. Create an Agent Memory store:  
 
-</div>
+   - Redis Cloud: [Create an Agent Memory service](https://redis.io/docs/latest/operate/iris/agent-memory/create-service/).  
+   - Self-managed: [Deploy Agent Memory on Kubernetes](https://redis.io/docs/latest/operate/iris/agent-memory/self-managed/).
 
-## Features
-- **Dual Interface**: REST API and Model Context Protocol (MCP) server
-- **Two-Tier Memory**: Working memory (session-scoped) and long-term memory (persistent)
-- **Configurable Memory Strategies**: Customize how memories are extracted (discrete, summary, preferences, custom)
-- **Semantic, Keyword & Hybrid Search**: Vector-based similarity, full-text keyword, and combined hybrid search with metadata filtering
-- **Flexible Backends**: Pluggable memory vector database factory system
-- **Multi-Provider LLM Support**: OpenAI, Anthropic, AWS Bedrock, Ollama, Azure, Gemini via [LiteLLM](https://docs.litellm.ai/)
-- **AI Integration**: Automatic topic extraction, entity recognition, and conversation summarization
-- **Python SDK**: Easy integration with AI applications
 
-## Quick Start
 
-### 1. Installation
+2. Install the Redis Iris Python package, which includes the `iris` CLI:
 
-#### Using Docker
+```sh
+pip install 'redis-iris>=1.0.0'
+```
 
-Pre-built Docker images are available from:
-- **Docker Hub**: [redislabs/agent-memory-server](https://hub.docker.com/r/redislabs/agent-memory-server)
-- **GitHub Packages**: [ghcr.io/redis/agent-memory-server](https://github.com/redis/agent-memory-server/pkgs/container/agent-memory-server)
+3. Set `IRIS_AGENT_MEMORY_URL`, `IRIS_AGENT_MEMORY_STORE_ID` and `IRIS_AGENT_MEMORY_API_KEY` from your store, then record a conversation and recall what Agent Memory extracted:
 
-**Quick Start (Development Mode)**:
-```bash
-# Start with docker compose
-# Note: The 'api' service exposes port 8000.
-# Choose one depending on your needs:
+```py
+import time
+from redis_iris.agent_memory import AgentMemory
 
-# Option 1: Development mode (no worker, immediate task execution)
+memory = AgentMemory.from_env()
+
+conversation = memory.conversation(owner="quickstart-user", session_id="travel-planning")
+conversation.user("I am visiting Tokyo and Kyoto next month. I am vegetarian and prefer spicy food.")
+
+question = "What dietary requirements and food preferences does the user have?"
+for _ in range(30):  # extraction runs in the background
+    known = memory.recall(question, owner="quickstart-user")
+    if known:
+        break
+    time.sleep(10)
+print(known.as_prompt())
+```
+
+Next steps:
+
+- [Quickstart](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/quickstart/) in Python, the `iris` CLI or cURL  
+- [Developer guide](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/developer-guide/)  
+- [MCP](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/mcp/) for agents that search and curate memory through the store's MCP endpoint  
+- [API reference](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/api-reference/)
+
+## What is in this repository
+
+| Path | What it is | Status |
+| :---- | :---- | :---- |
+| [`V0/`](./V0/) | Agent Memory Server, the original open source memory server: Python, FastAPI, RedisVL and LiteLLM, with a REST API, Python client, CLI and MCP server | Deprecated. Preserved for study. |
+| [`agent-memory-benchmark/`](./agent-memory-benchmark/) | A LongMemEval harness that runs against the Redis Agent Memory REST API and other memory providers |  |
+
+## How Agent Memory Server relates to Redis Agent Memory
+
+Redis built Agent Memory Server first to test an idea: give agents a fast session memory and a durable long-term memory in Redis, and let a background process decide what moves from one to the other. That work validated the model that Redis Agent Memory is built on.
+
+What carried over:
+
+- Two tiers: session (working) memory for the active conversation and long-term memory for durable facts, preferences and summaries.  
+- Background extraction from session data into long-term memory, so the agent loop stays fast.  
+- Retrieval with Redis vector search plus metadata filters.  
+- APIs to write, search, update and delete memory.
+
+What is different:
+
+- Redis Agent Memory is a new implementation, not a hosted copy of this server. Redis rebuilt it as a product service with its own API, data model, SDKs and runtime.  
+- It adds what this server left to the operator: store provisioning, store-scoped API keys and access control, managed background workers, retention settings, and supported Cloud and Kubernetes deployment.  
+- It adds features this server does not have, including [custom memory types](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/long-term-memory/#custom-memory-types), [sensitive-data exclusions](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/developer-guide/#exclude-sensitive-data-from-automatic-extraction), [namespaces](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/namespaces/), [Summary Views](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/summary-views/) and [MemoryETL](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/memory-etl/) for building memory from documents.
+
+The two are not drop-in compatible. Moving an application from Agent Memory Server to Redis Agent Memory means changing endpoints, credentials, store IDs, and request and response models. [Migrate to Redis Agent Memory](https://redis.io/docs/latest/integrate/google-adk/agent-memory-server/#migrate-to-redis-agent-memory) in the Google ADK docs walks through the change for ADK apps. Switching does not copy existing memories, so plan for long-term memory to repopulate.
+
+## Which one to use
+
+Use **Redis Agent Memory** when you are building something new, when you want Redis to run the service, or when you need supported security, isolation and lifecycle controls. That covers almost every case.
+
+Use **Agent Memory Server (V0)** when you want to read a working reference implementation of agent memory, study the extraction and retrieval approaches Redis tried first, or keep an existing deployment running while you migrate. You own everything if you run it: Redis, LLM access, authentication, workers, scaling, upgrades and backups.
+
+## Benchmarks
+
+[`agent-memory-benchmark/`](./agent-memory-benchmark/) runs LongMemEval (Wu et al., ICLR 2025\) against the Redis Agent Memory REST API and other memory providers on a shared answer model. Setup and provider recipes are in [`agent-memory-benchmark/README.md`](./agent-memory-benchmark/README.md). The full write-up is the [Agent Memory benchmark report](https://redis.io/resources/agent-memory-benchmark-report/).
+
+## Agent Memory Server (V0) quick start
+
+These instructions run the original server. They are kept accurate for existing users and for study. Full docs are in [`V0/docs/`](./V0/docs/index.md) and [`V0/README.md`](./V0/README.md).
+
+Requirements: Docker, or Python with [uv](https://docs.astral.sh/uv/), and an OpenAI API key (or another provider configured through LiteLLM).
+
+### Run with Docker
+
+Images: [`redislabs/agent-memory-server`](https://hub.docker.com/r/redislabs/agent-memory-server) on Docker Hub and [`ghcr.io/redis/agent-memory-server`](https://github.com/redis/agent-memory-server/pkgs/container/agent-memory-server). The last release is 0.15.2.
+
+```sh
+git clone https://github.com/redis/agent-memory-server.git
+cd agent-memory-server/V0
+
+# Development: API and Redis, background tasks run in process
 docker compose up api redis
 
-# Option 2: Production-like mode (with background worker)
+# Production-like: API, background worker, Redis and MCP server
 docker compose up api task-worker redis mcp
+```
 
-# Or run just the API server (requires separate Redis)
+The image defaults to the Docket task backend, which needs a separate `agent-memory task-worker` process. For a single container, pass `--task-backend=asyncio`:
+
+```sh
 docker run -p 8000:8000 \
   -e REDIS_URL=redis://your-redis:6379 \
   -e OPENAI_API_KEY=your-key \
-  redislabs/agent-memory-server:latest \
+  redislabs/agent-memory-server:0.15.2 \
   agent-memory api --host 0.0.0.0 --port 8000 --task-backend=asyncio
 ```
 
-By default, the image runs the API with the **Docket** task backend, which
-expects a separate `agent-memory task-worker` process for non-blocking
-background tasks. The example above shows how to override this to use the
-asyncio backend for a single-container development setup.
+### Run from source
 
-If you are connecting to a Redis Cluster and want Docket-backed workers, set
-`REDIS_URL` to a `redis+cluster://...` or `rediss+cluster://...` URL. AMS will
-translate that URL for its other Redis clients internally.
-
-**Production Deployment**:
-
-For production, run separate containers for the API and background workers:
-
-```bash
-# API Server (without background worker)
-docker run -p 8000:8000 \
-  -e REDIS_URL=redis://your-redis:6379 \
-  -e OPENAI_API_KEY=your-key \
-  -e DISABLE_AUTH=false \
-  redislabs/agent-memory-server:latest \
-  agent-memory api --host 0.0.0.0 --port 8000
-
-# Background Worker (separate container)
-docker run \
-  -e REDIS_URL=redis://your-redis:6379 \
-  -e OPENAI_API_KEY=your-key \
-  redislabs/agent-memory-server:latest \
-  agent-memory task-worker --concurrency 10
-
-# MCP Server (if needed)
-docker run -p 9000:9000 \
-  -e REDIS_URL=redis://your-redis:6379 \
-  -e OPENAI_API_KEY=your-key \
-  redislabs/agent-memory-server:latest \
-  agent-memory mcp --mode sse --port 9000
-```
-
-#### From Source
-
-```bash
-# Install dependencies
+```sh
+cd V0
 pip install uv
 uv sync --all-extras
-
-# Start Redis
 docker compose up redis
-
-# Start the server (development mode, asyncio task backend)
 uv run agent-memory api --task-backend=asyncio
 ```
 
-### Core CLI Commands
+| Command | Use |
+| :---- | :---- |
+| `uv run agent-memory api --task-backend=asyncio` | Local development, one process |
+| `uv run agent-memory api` | API server with Docket; also run `task-worker` |
+| `uv run agent-memory task-worker --concurrency 10` | Background worker for Docket tasks |
+| `uv run agent-memory mcp` | MCP server over stdio, for desktop MCP clients |
+| `uv run agent-memory mcp --mode sse --port 9000` | MCP server over SSE |
 
-| Command | Typical Use | Backend Behavior |
-|---|---|---|
-| `uv run agent-memory api --task-backend=asyncio` | Local development (single process) | Uses `asyncio` inline tasks; no separate worker |
-| `uv run agent-memory api` | Production API server | Defaults to `docket`; run `uv run agent-memory task-worker` |
-| `uv run agent-memory mcp` | Claude Desktop / local stdio MCP | Defaults to `asyncio`; no worker required |
-| `uv run agent-memory mcp --mode sse --port 9000 --task-backend docket` | Network MCP with shared workers | Uses `docket`; run `uv run agent-memory task-worker` |
-| `uv run agent-memory task-worker --concurrency 10` | Background processing | Processes queued Docket tasks |
+### Python client
 
-### 2. Python SDK
-
-Allowing the server to extract memories from working memory is easiest. However, you can also manually create memories:
-
-```bash
-# Install the client
+```sh
 pip install agent-memory-client
-
-# For LangChain integration
-pip install agent-memory-client langchain-core
 ```
 
-```python
+```py
 from agent_memory_client import MemoryAPIClient, MemoryClientConfig
 
-# Connect to server
 client = MemoryAPIClient(MemoryClientConfig(base_url="http://localhost:8000"))
 
-# Store memories
 await client.create_long_term_memory([
-    {
-        "text": "User prefers morning meetings",
-        "user_id": "user123",
-        "memory_type": "preference"
-    }
+    {"text": "User prefers morning meetings", "user_id": "user123", "memory_type": "preference"}
 ])
 
-# Search memories
 results = await client.search_long_term_memory(
     text="What time does the user like meetings?",
-    user_id="user123"
+    user_id="user123",
 )
 ```
 
-> **Note**: While you can call client functions directly as shown above, using **MCP or SDK-provided tool calls** is recommended for AI agents as it provides better integration, automatic context management, and follows AI-native patterns. For the best performance, you can add messages to working memory and allow the server to extract memories in the background. See **[Memory Integration Patterns](https://redis.github.io/agent-memory-server/memory-integration-patterns/)** for guidance on when to use each approach.
+For agents, adding messages to working memory and letting the server extract memories in the background usually works better than writing memories by hand. See [Memory integration patterns](./V0/docs/memory-integration-patterns.md). The client also converts its tools for LangChain: [LangChain integration](./V0/docs/langchain-integration.md).
 
-
-#### LangChain Integration
-
-For LangChain users, the SDK provides automatic conversion of memory client tools to LangChain-compatible tools, eliminating the need for manual wrapping with `@tool` decorators.
-
-```python
-from agent_memory_client import create_memory_client
-from agent_memory_client.integrations.langchain import get_memory_tools
-from langchain.agents import create_agent
-from langchain_openai import ChatOpenAI
-
-# Get LangChain-compatible tools automatically
-memory_client = await create_memory_client("http://localhost:8000")
-tools = get_memory_tools(
-    memory_client=memory_client,
-    session_id="my_session",
-    user_id="alice"
-)
-
-# Create a LangGraph-based agent with memory tools
-llm = ChatOpenAI(model="gpt-4o")
-agent = create_agent(
-    llm, tools,
-    system_prompt="You are a helpful assistant with memory."
-)
-
-# Use the agent
-result = await agent.ainvoke({"messages": [("human", "Remember that I love pizza")]})
-print(result["messages"][-1].content)
-```
-
-### 3. MCP Integration
-
-```bash
-# Start MCP server (stdio mode - recommended for Claude Desktop)
-uv run agent-memory mcp
-
-# Or with SSE mode (development mode, default asyncio backend)
-uv run agent-memory mcp --mode sse --port 9000
-```
-
-### MCP config via uvx (recommended)
-
-Use this in your MCP tool configuration (e.g., Claude Desktop mcp.json):
+### MCP configuration
 
 ```json
 {
@@ -207,105 +174,18 @@ Use this in your MCP tool configuration (e.g., Claude Desktop mcp.json):
 }
 ```
 
-Notes:
-- API keys: Set either `OPENAI_API_KEY` (default models use OpenAI) or switch to Anthropic by setting `ANTHROPIC_API_KEY` and `GENERATION_MODEL` to an Anthropic model (e.g., `claude-3-5-haiku-20241022`).
+Remove `DISABLE_AUTH` and set up [authentication](./V0/docs/authentication.md) before you expose the server to anyone else.
 
-- Make sure your MCP host can find `uvx` (on its PATH or by using an absolute command path).
-  - macOS: `brew install uv`
-  - If not on PATH, set `"command"` to the absolute path (e.g., `/opt/homebrew/bin/uvx` on Apple Silicon, `/usr/local/bin/uvx` on Intel macOS). On Linux, `~/.local/bin/uvx` is common. See https://docs.astral.sh/uv/getting-started/
-- For production, remove `DISABLE_AUTH` and configure proper authentication.
+## Maintenance and contributing
 
-## LLM Provider Configuration
+Agent Memory Server is deprecated.
 
-The server uses [LiteLLM](https://docs.litellm.ai/) to support 100+ LLM providers. Configure via environment variables:
+For questions about Redis Agent Memory, use the [Redis Agent Memory docs](https://redis.io/docs/latest/develop/ai/context-engine/agent-memory/).
 
-```bash
-# OpenAI (default)
-export OPENAI_API_KEY=sk-...
-export GENERATION_MODEL=gpt-4o
-export EMBEDDING_MODEL=text-embedding-3-small
+## Citing this work
 
-# Anthropic
-export ANTHROPIC_API_KEY=sk-ant-...
-export GENERATION_MODEL=claude-3-5-sonnet-20241022
-export EMBEDDING_MODEL=text-embedding-3-small  # Use OpenAI for embeddings
+Redis Applied AI Research, "How Redis Agent Memory Stacks Up: Benchmarking Memory Systems for AI Agents on LongMemEval," 2026\.
 
-# AWS Bedrock
-export AWS_ACCESS_KEY_ID=...
-export AWS_SECRET_ACCESS_KEY=...
-export AWS_REGION_NAME=us-east-1
-export GENERATION_MODEL=anthropic.claude-sonnet-4-5-20250929-v1:0
-export EMBEDDING_MODEL=bedrock/amazon.titan-embed-text-v2:0  # Note: bedrock/ prefix required
-
-# Ollama (local)
-export OLLAMA_API_BASE=http://localhost:11434
-export GENERATION_MODEL=ollama/llama2
-export EMBEDDING_MODEL=ollama/nomic-embed-text
-export REDISVL_VECTOR_DIMENSIONS=768  # Required for Ollama
-```
-
-See **[LLM Providers](https://redis.github.io/agent-memory-server/llm-providers/)** for complete configuration options.
-
-## Documentation
-
-📚 **[Full Documentation](https://redis.github.io/agent-memory-server/)** - Complete guides, API reference, and examples
-
-### Key Documentation Sections:
-
-- **[Quick Start Guide](https://redis.github.io/agent-memory-server/quick-start/)** - Get up and running in minutes
-- **[Python SDK](https://redis.github.io/agent-memory-server/python-sdk/)** - Complete SDK reference with examples
-- **[LangChain Integration](https://redis.github.io/agent-memory-server/langchain-integration/)** - Automatic tool conversion for LangChain
-- **[LLM Providers](https://redis.github.io/agent-memory-server/llm-providers/)** - Configure OpenAI, Anthropic, AWS Bedrock, Ollama, and more
-- **[Embedding Providers](https://redis.github.io/agent-memory-server/embedding-providers/)** - Configure embedding models for semantic search
-- **[Custom Memory Vector Databases](https://redis.github.io/agent-memory-server/custom-memory-vector-db/)** - Configure custom memory vector databases
-- **[Authentication](https://redis.github.io/agent-memory-server/authentication/)** - OAuth2/JWT setup for production
-- **[Memory Types](https://redis.github.io/agent-memory-server/long-term-memory/#memory-types)** - Understanding semantic vs episodic memory
-- **[API Reference](https://redis.github.io/agent-memory-server/api/)** - REST API endpoints
-- **[MCP Protocol](https://redis.github.io/agent-memory-server/mcp/)** - Model Context Protocol integration
-
-## Architecture
-
-```
-Working Memory (Session-scoped)  →  Long-term Memory (Persistent)
-    ↓                                      ↓
-- Messages                         - Semantic, keyword & hybrid search
-- Structured memories              - Topic modeling
-- Summary of past messages         - Entity recognition
-- Metadata                         - Deduplication
-```
-
-## Use Cases
-
-- **AI Assistants**: Persistent memory across conversations
-- **Customer Support**: Context from previous interactions
-- **Personal AI**: Learning user preferences and history
-- **Research Assistants**: Accumulating knowledge over time
-- **Chatbots**: Maintaining context and personalization
-
-## Development
-
-```bash
-# Initial setup
-make setup
-
-# Full local verification (matches CI lint + service tests)
-make verify
-
-# Or run individual layers
-make pre-commit
-make test
-make test-api
-
-# Start development stack (choose one based on your needs)
-docker compose up api redis                    # Development mode
-docker compose up api task-worker redis mcp    # Production-like mode
-```
-
-`make verify` requires `OPENAI_API_KEY` because it runs `make test-api`.
 ## License
 
-Apache License 2.0 - see [LICENSE](LICENSE) file for details.
-
-## Contributing
-
-We welcome contributions! Please see the [development documentation](docs/development.md) for guidelines.
+Apache License 2.0, Copyright Redis, Inc. See [`LICENSE`](./LICENSE).
